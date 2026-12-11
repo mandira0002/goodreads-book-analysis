@@ -18,9 +18,12 @@ regression**.
 An interactive web app (Streamlit) built on the scraped data:
 
 - **More like this:** pick a book and get 10 similar ones, with covers and links
-- **Search by idea:** describe what you want ("a murder mystery in a small village")
+- **Search by idea:** semantic search, so "a detective hunting a killer" finds mysteries even
+  when the blurb never uses those words
 - **Explore:** filter by category, rating and length, with interactive charts and a data table
-- A slider to trade off pure similarity against higher-rated books
+- **Discovered themes:** filter by topics found automatically by clustering the descriptions
+- **How the models compare:** the evaluation results below, live in the app
+- A switch between semantic (embeddings) and keyword (TF-IDF) matching, and a slider to favour higher-rated books
 
 Run it locally with `streamlit run app.py`.
 
@@ -66,15 +69,69 @@ Run it locally with `streamlit run app.py`.
 </p>
 </details>
 
-### Recommender
+## 🧠 Machine learning
 
-Each book is turned into a **TF-IDF vector** of its title and description. Similarity
-between books is 80% text cosine similarity, 10% same author and 10% same Choice Awards
-genre, optionally blended with a normalised rating score.
+### Recommender and semantic search
 
-**Offline evaluation:** for the Choice Awards nominees, 24% of each book's top-5
-text-only neighbours share its genre, against 6.5% for random picks, a **3.7× lift**
-using descriptions alone. Run it with `python main.py evaluate`.
+Books are represented in two ways and the app lets you switch between them:
+
+- **TF-IDF** of title + description (keyword matching, scikit-learn)
+- **Sentence embeddings** from `BAAI/bge-small-en-v1.5` (meaning matching), run through
+  `fastembed` on ONNX Runtime, so the deployed app needs no PyTorch and fits free hosting.
+  Book vectors are precomputed and cached in `data/`; only the user's query is embedded live.
+
+Similarity is 80% text, 10% same author, 10% same Choice Awards genre, optionally blended
+with a normalised rating score.
+
+**Evaluation** (`python main.py ml`):
+
+| Model | Similar-book genre precision@5 | Search genre hit@5 |
+|---|---|---|
+| Random baseline | 0.065 | – |
+| TF-IDF | **0.243** | 0.29 |
+| all-MiniLM-L6-v2 | 0.204 | 0.41 |
+| **bge-small-en-v1.5** | 0.237 | **0.47** |
+
+*Precision@5:* how often a nominee's 5 nearest neighbours share its category.
+*Search hit@5:* 20 hand-written queries that describe a genre without naming it
+("a haunted house with something evil inside"); share of top-5 results in that genre.
+
+For book-to-book similarity, keywords and embeddings tie (both ~3.7× random), because
+similar books share vocabulary. For **free-text search, embeddings win by 62%**
+(0.47 vs 0.29), because users describe ideas in words the blurb doesn't use. That's why
+semantic matching is the app's default.
+
+### Genre classifier
+
+Can a book's Choice Awards category be predicted from its description alone?
+Logistic regression, 5-fold stratified cross-validation, 15 categories:
+
+| Features | Accuracy |
+|---|---|
+| Majority-class baseline | 0.069 |
+| TF-IDF | 0.381 |
+| all-MiniLM-L6-v2 | 0.360 |
+| **bge-small-en-v1.5** | **0.471** |
+
+Embeddings reach **6.8× the baseline**. The confusion matrix shows where the model fails, and
+it's mostly the labels' fault: *Audiobook*, *Debut Novel* and *Fiction* are formats or
+career stages, not content genres, and *Young Adult Fantasy* vs *Romantasy* vs *Fantasy*
+overlap heavily. Content genres such as Nonfiction, Romantasy, Horror and Mystery reach 70–80%.
+
+### Topic discovery
+
+K-means on the embeddings (k chosen by silhouette score) finds 12 themes. Each one is
+named by its most distinctive words using class-based TF-IDF, BERTopic-style, with
+character names filtered out. Classic children's and fantasy series, and big-idea
+non-fiction (Gladwell-style), rate highest. Dark/horror and contemporary romance themes
+rate lowest.
+
+<p align="center">
+  <img src="images/genre_confusion_matrix.png" width="49%">
+  <img src="images/topics_avg_rating.png" width="49%">
+</p>
+
+### Rating regression
 
 Full regression output is in [`reports/regression_summary.txt`](reports/regression_summary.txt).
 
@@ -83,7 +140,8 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 - **Scraping:** `requests`, `BeautifulSoup`
 - **Storage:** SQLite
 - **Analysis:** `pandas`, `numpy`, `statsmodels` (OLS regression), `TextBlob` (sentiment)
-- **Machine learning:** `scikit-learn` (TF-IDF, cosine similarity recommender)
+- **Machine learning:** `scikit-learn` (TF-IDF, logistic regression, k-means, cross-validation),
+  `fastembed` / ONNX sentence embeddings (bge-small, MiniLM)
 - **Visualisation and app:** `matplotlib`, `seaborn`, `plotly`, `streamlit`
 - **Quality:** `pytest` unit tests, `ruff` linting, GitHub Actions CI
 
@@ -99,9 +157,12 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 │   ├── descriptive.py       # summary stats and charts
 │   ├── sentiment.py         # TextBlob sentiment + charts
 │   ├── regression.py        # OLS models for average rating
-│   ├── recommender.py       # TF-IDF content-based recommender + evaluation
+│   ├── recommender.py       # content-based recommender (TF-IDF or embeddings)
+│   ├── embeddings.py        # sentence embeddings + on-disk cache
+│   ├── ml.py                # model comparison, genre classifier, topic discovery
 │   └── plotting.py          # shared chart styling
 ├── data/books.db            # the scraped dataset (600 rows, 504 unique books)
+├── data/embeddings_*.npz    # cached book embeddings, data/topics.csv: theme per book
 ├── images/                  # generated charts
 ├── reports/                 # generated regression + sentiment tables
 └── tests/                   # unit tests + app smoke test
@@ -119,6 +180,7 @@ python -m textblob.download_corpora lite
 streamlit run app.py        # open the web app at http://localhost:8501
 python main.py analyze      # rebuild every chart and report from data/books.db
 python main.py evaluate     # score the recommender
+python main.py ml           # compare models, train genre classifier, discover topics
 python main.py scrape       # optional: re-scrape Goodreads (takes ~20 minutes)
 ```
 
@@ -148,8 +210,9 @@ Run the tests with `pip install -r requirements-dev.txt && pytest`.
   transformer model would be a stronger test.
 - The sample is curated "best" books, so ratings sit in a narrow 3.4 to 4.6 band, which
   limits how much any model can explain.
-- TF-IDF only matches shared words, so recommendations beyond the top few can drift.
-  Sentence-transformer embeddings would capture meaning ("small village" ≈ "quiet town").
+- With ~500 books and 20 test queries, the evaluation numbers are indicative, not precise.
+  A larger scrape and user click data would allow proper A/B-style evaluation.
+- Topic labels come from keywords, so a few clusters (e.g. "man, work, women, war") are broad.
 - Goodreads changes its HTML over time; selectors in `scraper.py` may need updating.
 
 ## Data and ethics

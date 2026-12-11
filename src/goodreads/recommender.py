@@ -1,7 +1,7 @@
 """Content-based book recommender.
 
-Each book is represented by a TF-IDF vector of its title and description.
-Similarity between two books blends:
+Each book is represented either by a TF-IDF vector of its title and description
+(keyword matching) or by a sentence embedding (meaning matching). Similarity between two books blends:
 
 * text similarity (cosine of TF-IDF vectors)
 * a bonus for sharing an author
@@ -12,6 +12,7 @@ and an optional "quality" weight nudges higher-rated books up the list.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -30,14 +31,28 @@ class Weights:
 
 
 class BookRecommender:
-    def __init__(self, books: pd.DataFrame, weights: Weights | None = None):
+    def __init__(
+        self,
+        books: pd.DataFrame,
+        weights: Weights | None = None,
+        vectors: np.ndarray | None = None,
+        embed_query: Callable[[str], np.ndarray] | None = None,
+    ):
+        """Pass `vectors` (one unit-length row per book) and `embed_query` to use
+        embeddings; leave them out to use TF-IDF."""
         self.books = books.reset_index(drop=True)
         self.weights = weights or Weights()
-        self.vectorizer = TfidfVectorizer(
-            stop_words="english", ngram_range=(1, 2), min_df=2, sublinear_tf=True
-        )
-        corpus = (self.books["title"].fillna("") + ". " + self.books["description"].fillna(""))
-        self.matrix = self.vectorizer.fit_transform(corpus)
+        self.embed_query = embed_query
+        if vectors is not None:
+            self.method = "embeddings"
+            self.matrix = vectors
+        else:
+            self.method = "tfidf"
+            self.vectorizer = TfidfVectorizer(
+                stop_words="english", ngram_range=(1, 2), min_df=2, sublinear_tf=True
+            )
+            corpus = self.books["title"].fillna("") + ". " + self.books["description"].fillna("")
+            self.matrix = self.vectorizer.fit_transform(corpus)
         self.text_sim = cosine_similarity(self.matrix)
 
         authors = self.books["author_name"].to_numpy()
@@ -99,7 +114,13 @@ class BookRecommender:
 
     def search(self, query: str, k: int = 10, quality_weight: float = 0.0) -> pd.DataFrame:
         """Free-text search, e.g. 'dragons and a reluctant hero'."""
-        scores = cosine_similarity(self.vectorizer.transform([query]), self.matrix).ravel()
+        if self.method == "embeddings":
+            if self.embed_query is None:
+                raise ValueError("embed_query is required to search with embeddings")
+            query_vec = self.embed_query(query).reshape(1, -1)
+        else:
+            query_vec = self.vectorizer.transform([query])
+        scores = cosine_similarity(query_vec, self.matrix).ravel()
         return self._rank(scores, k, quality_weight)
 
 

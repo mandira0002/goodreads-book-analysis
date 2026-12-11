@@ -3,6 +3,7 @@
     python main.py analyze   # build charts + reports from data/books.db
     python main.py scrape    # (re)scrape Goodreads into data/books.db
     python main.py evaluate  # score the recommender
+    python main.py ml        # embeddings: model comparison, genre classifier, topics
     python main.py all       # scrape, then analyze
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from goodreads import descriptive, regression, scraper, sentiment  # noqa: E402
+from goodreads import descriptive, ml, regression, scraper, sentiment  # noqa: E402
 from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
 from goodreads.recommender import BookRecommender, genre_precision_at_k, random_baseline  # noqa: E402
@@ -50,9 +51,29 @@ def evaluate() -> None:
     print(f"Genre precision@5: {p5:.3f}  (random baseline {base:.3f}, lift {p5 / base:.1f}x)")
 
 
+def run_ml() -> None:
+    df = load_books()
+    REPORTS_DIR.mkdir(exist_ok=True)
+
+    comparison = ml.compare_models(df)
+    comparison.to_csv(REPORTS_DIR / "model_comparison.csv")
+    print("\n--- Recommender / search quality ---")
+    print(comparison.to_string())
+
+    classifier, _ = ml.genre_classifier(df)
+    classifier.to_csv(REPORTS_DIR / "genre_classifier.csv")
+    print("\n--- Genre classifier (5-fold CV accuracy) ---")
+    print(classifier.to_string())
+
+    topics, k, _ = ml.discover_topics(df)
+    topics.to_csv(REPORTS_DIR / "topics.csv")
+    print(f"\n--- {k} themes discovered ---")
+    print(topics.to_string())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
-    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "all"])
+    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "all"])
     parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
     args = parser.parse_args()
 
@@ -63,6 +84,8 @@ def main() -> None:
         analyze()
     if args.command == "evaluate":
         evaluate()
+    if args.command == "ml":
+        run_ml()
 
 
 if __name__ == "__main__":

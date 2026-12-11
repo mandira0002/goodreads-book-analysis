@@ -1,0 +1,5 @@
+features,accuracy
+TF-IDF,0.381
+minilm,0.36
+bge-small,0.471
+majority-class baseline,0.069

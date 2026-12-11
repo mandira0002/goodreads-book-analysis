@@ -12,7 +12,10 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from goodreads import embeddings as E  # noqa: E402
+from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
+from goodreads.ml import TOPICS_PATH  # noqa: E402
 from goodreads.recommender import BookRecommender  # noqa: E402
 from goodreads.sentiment import add_sentiment  # noqa: E402
 
@@ -23,13 +26,27 @@ st.set_page_config(page_title="Goodreads Book Explorer", page_icon="📚", layou
 def get_books() -> pd.DataFrame:
     books = add_sentiment(load_books())
     books["year"] = pd.to_numeric(books["publication_info"].str.extract(r"(\d{4})")[0], errors="coerce")
+    if TOPICS_PATH.exists():
+        books = books.merge(pd.read_csv(TOPICS_PATH)[["book_url", "topic"]], on="book_url", how="left")
     # one row per title for browsing (a book can be nominated in two categories)
     return books.drop_duplicates("title").reset_index(drop=True)
 
 
+METHODS = {
+    "Semantic (bge-small embeddings)": "bge-small",
+    "Keyword (TF-IDF)": "tfidf",
+}
+
+
 @st.cache_resource
-def get_recommender(books: pd.DataFrame) -> BookRecommender:
-    return BookRecommender(books)
+def get_recommender(books: pd.DataFrame, method: str) -> BookRecommender:
+    if method == "tfidf":
+        return BookRecommender(books)
+    return BookRecommender(
+        books,
+        vectors=E.load_for(books, method),
+        embed_query=lambda q: E.embed_query(q, method),
+    )
 
 
 def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5) -> None:
@@ -49,22 +66,25 @@ def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5) -> 
 
 
 books = get_books()
-rec = get_recommender(books)
 
 st.title("📚 Goodreads Book Explorer")
 st.caption(
     f"{len(books)} books scraped from the Goodreads Choice Awards 2024 and three all-time "
-    "'best books' lists. Recommendations use TF-IDF text similarity plus author and genre matches."
+    "'best books' lists. Recommendations use sentence embeddings (or TF-IDF) plus author and genre matches."
 )
 
 with st.sidebar:
     st.header("Filters")
     genres = sorted(g for g in books["category"].unique() if g != "List Import")
     chosen = st.multiselect("Choice Awards category", genres)
+    themes = sorted(books["topic"].dropna().unique()) if "topic" in books else []
+    chosen_themes = st.multiselect("Discovered theme", themes, help="Themes found by clustering embeddings")
     min_rating = st.slider("Minimum rating", 3.0, 5.0, 3.0, 0.1)
     max_pages = int(books["pages"].max())
     pages = st.slider("Pages", 0, max_pages, (0, max_pages), 50)
     st.divider()
+    method_label = st.radio("Matching model", list(METHODS), help="Semantic understands meaning; "
+                            "keyword matches exact words")
     quality = st.slider(
         "Favour higher-rated books", 0.0, 1.0, 0.1, 0.05,
         help="0 = pure similarity, 1 = just sort by rating",
@@ -76,10 +96,17 @@ def apply_filters(df: pd.DataFrame) -> pd.DataFrame:
     mask &= df["pages"].fillna(0).between(*pages)
     if chosen:
         mask &= df["category"].isin(chosen)
+    if chosen_themes:
+        mask &= df["topic"].isin(chosen_themes)
     return df[mask]
 
 
-tab_rec, tab_search, tab_explore = st.tabs(["🔁 More like this", "🔎 Search by idea", "📊 Explore"])
+rec = get_recommender(books, METHODS[method_label])
+
+
+tab_rec, tab_search, tab_explore, tab_models = st.tabs(
+    ["🔁 More like this", "🔎 Search by idea", "📊 Explore", "🧠 How the models compare"]
+)
 
 with tab_rec:
     title = st.selectbox("Pick a book you liked", sorted(books["title"]), index=None,
@@ -128,6 +155,27 @@ with tab_explore:
         st.plotly_chart(fig, width="stretch")
 
     st.dataframe(
-        view[["title", "author_name", "category", "rating", "ratings", "pages", "year", "sentiment"]],
+        view[[c for c in ["title", "author_name", "category", "topic", "rating", "ratings", "pages",
+                          "year", "sentiment"] if c in view]],
         width="stretch", hide_index=True,
     )
+
+with tab_models:
+    reports = PROJECT_ROOT / "reports"
+    st.subheader("Which text model works best?")
+    st.write(
+        "Each model is scored on two tasks. **Similar-book precision@5**: how often a book's 5 nearest "
+        "neighbours share its Choice Awards category. **Search hit@5**: for 20 hand-written queries that "
+        "describe a genre without naming it, how many of the top 5 results are in that genre."
+    )
+    if (reports / "model_comparison.csv").exists():
+        st.dataframe(pd.read_csv(reports / "model_comparison.csv"), hide_index=True)
+    st.subheader("Can the text predict the genre?")
+    if (reports / "genre_classifier.csv").exists():
+        st.dataframe(pd.read_csv(reports / "genre_classifier.csv"), hide_index=True)
+    img = PROJECT_ROOT / "images"
+    left, right = st.columns(2)
+    if (img / "genre_confusion_matrix.png").exists():
+        left.image(str(img / "genre_confusion_matrix.png"))
+    if (img / "topics_avg_rating.png").exists():
+        right.image(str(img / "topics_avg_rating.png"))

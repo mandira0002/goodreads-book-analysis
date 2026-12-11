@@ -1,0 +1,5 @@
+model,similar-book genre precision@5,search genre hit@5
+TF-IDF,0.243,0.29
+minilm,0.204,0.41
+bge-small,0.237,0.47
+random baseline,0.065,

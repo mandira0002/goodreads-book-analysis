@@ -44,3 +44,22 @@ def test_search_finds_matching_text(rec):
 def test_quality_weight_one_ranks_by_rating(rec):
     out = rec.search("anything", k=5, quality_weight=1.0)
     assert out["rating"].tolist() == sorted(out["rating"], reverse=True)
+
+
+def test_embedding_mode_uses_given_vectors_and_query_encoder():
+    import numpy as np
+
+    books = pd.DataFrame({
+        "title": ["Space", "Stars", "Cake"],
+        "description": ["", "", ""],
+        "author_name": ["A", "B", "C"],
+        "category": ["List Import"] * 3,
+        "rating": [4.0, 4.0, 4.0],
+    })
+    vectors = np.array([[1.0, 0.0], [0.9, 0.1], [0.0, 1.0]])
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    rec = BookRecommender(books, vectors=vectors, embed_query=lambda q: np.array([0.0, 1.0]))
+
+    assert rec.method == "embeddings"
+    assert rec.recommend("Space", k=1).iloc[0]["title"] == "Stars"
+    assert rec.search("dessert", k=1).iloc[0]["title"] == "Cake"
