@@ -1,0 +1,62 @@
+=== Model 1: all books ===
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:                 rating   R-squared:                       0.115
+Model:                            OLS   Adj. R-squared:                  0.109
+Method:                 Least Squares   F-statistic:                     21.21
+Date:                Fri, 11 Dec 2026   Prob (F-statistic):           6.17e-13
+Time:                        01:37:54   Log-Likelihood:                 6.8069
+No. Observations:                 495   AIC:                            -5.614
+Df Residuals:                     491   BIC:                             11.20
+Df Model:                           3                                         
+Covariance Type:            nonrobust                                         
+===============================================================================
+                  coef    std err          t      P>|t|      [0.025      0.975]
+-------------------------------------------------------------------------------
+const           3.6967      0.068     54.535      0.000       3.564       3.830
+pages           0.0002   4.81e-05      3.171      0.002     5.8e-05       0.000
+log_ratings     0.0714      0.016      4.407      0.000       0.040       0.103
+log_reviews    -0.0588      0.022     -2.614      0.009      -0.103      -0.015
+==============================================================================
+Omnibus:                        2.710   Durbin-Watson:                   1.710
+Prob(Omnibus):                  0.258   Jarque-Bera (JB):                2.480
+Skew:                           0.099   Prob(JB):                        0.289
+Kurtosis:                       2.716   Cond. No.                     2.94e+03
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
+[2] The condition number is large, 2.94e+03. This might indicate that there are
+strong multicollinearity or other numerical problems.
+
+=== Model 2: Choice Awards 2024 books (adds votes) ===
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:                 rating   R-squared:                       0.113
+Model:                            OLS   Adj. R-squared:                  0.101
+Method:                 Least Squares   F-statistic:                     8.797
+Date:                Fri, 11 Dec 2026   Prob (F-statistic):           1.07e-06
+Time:                        01:37:54   Log-Likelihood:                -6.8535
+No. Observations:                 280   AIC:                             23.71
+Df Residuals:                     275   BIC:                             41.88
+Df Model:                           4                                         
+Covariance Type:            nonrobust                                         
+===============================================================================
+                  coef    std err          t      P>|t|      [0.025      0.975]
+-------------------------------------------------------------------------------
+const           3.2361      0.138     23.512      0.000       2.965       3.507
+pages           0.0001      0.000      1.013      0.312      -0.000       0.000
+log_ratings     0.1949      0.051      3.846      0.000       0.095       0.295
+log_reviews    -0.2217      0.057     -3.871      0.000      -0.334      -0.109
+log_votes       0.0630      0.019      3.360      0.001       0.026       0.100
+==============================================================================
+Omnibus:                        6.255   Durbin-Watson:                   1.657
+Prob(Omnibus):                  0.044   Jarque-Bera (JB):                5.415
+Skew:                           0.263   Prob(JB):                       0.0667
+Kurtosis:                       2.567   Cond. No.                     3.67e+03
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
+[2] The condition number is large, 3.67e+03. This might indicate that there are
+strong multicollinearity or other numerical problems.

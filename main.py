@@ -1,0 +1,59 @@
+"""Command-line entry point.
+
+    python main.py analyze   # build charts + reports from data/books.db
+    python main.py scrape    # (re)scrape Goodreads into data/books.db
+    python main.py all       # scrape, then analyze
+"""
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+
+from goodreads import descriptive, regression, scraper, sentiment  # noqa: E402
+from goodreads.config import PROJECT_ROOT  # noqa: E402
+from goodreads.data import load_books  # noqa: E402
+
+REPORTS_DIR = PROJECT_ROOT / "reports"
+
+
+def analyze() -> None:
+    df = load_books()
+    print("\n--- Dataset summary ---")
+    for key, value in descriptive.summary(df).items():
+        print(f"{key:>18}: {value}")
+
+    charts = descriptive.make_charts(df)
+
+    scored = sentiment.add_sentiment(df)
+    charts += sentiment.make_charts(scored)
+    print("\n--- Description sentiment ---")
+    print(scored["sentiment"].value_counts().to_string())
+
+    REPORTS_DIR.mkdir(exist_ok=True)
+    report = regression.run(df)
+    (REPORTS_DIR / "regression_summary.txt").write_text(report)
+    scored.groupby("sentiment")["rating"].agg(["count", "mean"]).round(3).to_csv(
+        REPORTS_DIR / "rating_by_sentiment.csv"
+    )
+
+    print(f"\nSaved {len(charts)} charts to images/ and reports to reports/")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
+    parser.add_argument("command", choices=["scrape", "analyze", "all"])
+    parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if args.command in ("scrape", "all"):
+        scraper.run(max_books_per_list=args.max_books)
+    if args.command in ("analyze", "all"):
+        analyze()
+
+
+if __name__ == "__main__":
+    main()
