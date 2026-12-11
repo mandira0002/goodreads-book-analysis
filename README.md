@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/mandira0002/goodreads-book-analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/mandira0002/goodreads-book-analysis/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://goodreads-book-explorer.streamlit.app/)
 
 An end-to-end data project built for the *Business Programming* course of my
 Master's in Information Technology. It **scrapes ~500 books from Goodreads**,
@@ -9,7 +10,10 @@ stores them in **SQLite**, and analyses what separates highly rated books from
 the rest using **descriptive statistics, NLP sentiment analysis and linear
 regression**.
 
-## 🔎 Live app: Goodreads Book Explorer
+## 🔎 Live app: [Goodreads Book Explorer](https://goodreads-book-explorer.streamlit.app/)
+
+**👉 Try it: [goodreads-book-explorer.streamlit.app](https://goodreads-book-explorer.streamlit.app/)**
+(if it has been idle, click "wake up" and give it ~30 seconds)
 
 An interactive web app (Streamlit) built on the scraped data:
 
