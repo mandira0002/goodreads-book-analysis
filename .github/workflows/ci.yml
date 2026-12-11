@@ -18,5 +18,6 @@ jobs:
       - run: python -m textblob.download_corpora lite
       - run: ruff check .
       - run: pytest -q
+      - run: python main.py evaluate
       - name: Analysis runs end to end
         run: python main.py analyze

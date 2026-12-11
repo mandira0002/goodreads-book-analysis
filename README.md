@@ -9,6 +9,17 @@ stores them in **SQLite**, and analyses what separates highly rated books from
 the rest using **descriptive statistics, NLP sentiment analysis and linear
 regression**.
 
+## 🔎 Live app: Goodreads Book Explorer
+
+An interactive web app (Streamlit) built on the scraped data:
+
+- **More like this:** pick a book and get 10 similar ones, with covers and links
+- **Search by idea:** describe what you want ("a murder mystery in a small village")
+- **Explore:** filter by category, rating and length, with interactive charts and a data table
+- A slider to trade off pure similarity against higher-rated books
+
+Run it locally with `streamlit run app.py`.
+
 **Questions explored**
 
 1. Which genres and authors dominate the Goodreads Choice Awards and "best books" lists?
@@ -51,6 +62,16 @@ regression**.
 </p>
 </details>
 
+### Recommender
+
+Each book is turned into a **TF-IDF vector** of its title and description. Similarity
+between books is 80% text cosine similarity, 10% same author and 10% same Choice Awards
+genre, optionally blended with a normalised rating score.
+
+**Offline evaluation:** for the Choice Awards nominees, 24% of each book's top-5
+text-only neighbours share its genre, against 6.5% for random picks, a **3.7× lift**
+using descriptions alone. Run it with `python main.py evaluate`.
+
 Full regression output is in [`reports/regression_summary.txt`](reports/regression_summary.txt).
 
 ## Tech stack
@@ -58,13 +79,15 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 - **Scraping:** `requests`, `BeautifulSoup`
 - **Storage:** SQLite
 - **Analysis:** `pandas`, `numpy`, `statsmodels` (OLS regression), `TextBlob` (sentiment)
-- **Visualisation:** `matplotlib`, `seaborn`
+- **Machine learning:** `scikit-learn` (TF-IDF, cosine similarity recommender)
+- **Visualisation and app:** `matplotlib`, `seaborn`, `plotly`, `streamlit`
 - **Quality:** `pytest` unit tests, `ruff` linting, GitHub Actions CI
 
 ## Project structure
 
 ```
-├── main.py                  # CLI: scrape / analyze / all
+├── app.py                   # Streamlit web app
+├── main.py                  # CLI: scrape / analyze / evaluate / all
 ├── src/goodreads/
 │   ├── config.py            # paths, URLs, settings in one place
 │   ├── scraper.py           # Goodreads scraper -> SQLite
@@ -72,11 +95,12 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 │   ├── descriptive.py       # summary stats and charts
 │   ├── sentiment.py         # TextBlob sentiment + charts
 │   ├── regression.py        # OLS models for average rating
+│   ├── recommender.py       # TF-IDF content-based recommender + evaluation
 │   └── plotting.py          # shared chart styling
 ├── data/books.db            # the scraped dataset (600 rows, 504 unique books)
 ├── images/                  # generated charts
 ├── reports/                 # generated regression + sentiment tables
-└── tests/                   # unit tests for parsing and cleaning
+└── tests/                   # unit tests + app smoke test
 ```
 
 ## Run it yourself
@@ -88,7 +112,9 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -r requirements.txt
 python -m textblob.download_corpora lite
 
+streamlit run app.py        # open the web app at http://localhost:8501
 python main.py analyze      # rebuild every chart and report from data/books.db
+python main.py evaluate     # score the recommender
 python main.py scrape       # optional: re-scrape Goodreads (takes ~20 minutes)
 ```
 
@@ -118,6 +144,8 @@ Run the tests with `pip install -r requirements-dev.txt && pytest`.
   transformer model would be a stronger test.
 - The sample is curated "best" books, so ratings sit in a narrow 3.4 to 4.6 band, which
   limits how much any model can explain.
+- TF-IDF only matches shared words, so recommendations beyond the top few can drift.
+  Sentence-transformer embeddings would capture meaning ("small village" ≈ "quiet town").
 - Goodreads changes its HTML over time; selectors in `scraper.py` may need updating.
 
 ## Data and ethics

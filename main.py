@@ -2,6 +2,7 @@
 
     python main.py analyze   # build charts + reports from data/books.db
     python main.py scrape    # (re)scrape Goodreads into data/books.db
+    python main.py evaluate  # score the recommender
     python main.py all       # scrape, then analyze
 """
 
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from goodreads import descriptive, regression, scraper, sentiment  # noqa: E402
 from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
+from goodreads.recommender import BookRecommender, genre_precision_at_k, random_baseline  # noqa: E402
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 
@@ -42,9 +44,15 @@ def analyze() -> None:
     print(f"\nSaved {len(charts)} charts to images/ and reports to reports/")
 
 
+def evaluate() -> None:
+    rec = BookRecommender(load_books())
+    p5, base = genre_precision_at_k(rec, k=5), random_baseline(rec)
+    print(f"Genre precision@5: {p5:.3f}  (random baseline {base:.3f}, lift {p5 / base:.1f}x)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
-    parser.add_argument("command", choices=["scrape", "analyze", "all"])
+    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "all"])
     parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
     args = parser.parse_args()
 
@@ -53,6 +61,8 @@ def main() -> None:
         scraper.run(max_books_per_list=args.max_books)
     if args.command in ("analyze", "all"):
         analyze()
+    if args.command == "evaluate":
+        evaluate()
 
 
 if __name__ == "__main__":
