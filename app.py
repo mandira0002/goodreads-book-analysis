@@ -15,6 +15,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from goodreads import embeddings as E  # noqa: E402
+from goodreads import explain as X  # noqa: E402
+from goodreads import insights as I  # noqa: E402
 from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
 from goodreads.ml import TOPICS_PATH  # noqa: E402
@@ -22,6 +24,15 @@ from goodreads.recommender import BookRecommender  # noqa: E402
 from goodreads.sentiment import add_sentiment  # noqa: E402
 
 st.set_page_config(page_title="Goodreads Book Explorer", page_icon="📚", layout="wide")
+
+# Streamlit Cloud keeps secrets in st.secrets; the Anthropic SDK reads the environment.
+try:
+    if "ANTHROPIC_API_KEY" in st.secrets and not os.getenv("ANTHROPIC_API_KEY"):
+        os.environ["ANTHROPIC_API_KEY"] = st.secrets["ANTHROPIC_API_KEY"]
+except FileNotFoundError:  # no secrets file locally
+    pass
+
+MAX_AI_EXPLANATIONS = 10  # per visitor session, to keep API costs bounded
 
 
 @st.cache_data
@@ -51,7 +62,40 @@ def get_recommender(books: pd.DataFrame, method: str) -> BookRecommender:
     )
 
 
-def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5) -> None:
+@st.cache_resource
+def get_terms(books: pd.DataFrame) -> X.SharedTerms:
+    return X.SharedTerms(books)
+
+
+@st.cache_data(show_spinner=False, max_entries=500)
+def ai_explanation(liked_title: str, rec_title: str) -> str | None:
+    """Cached per pair, so repeat clicks (from anyone) don't call the API again."""
+    terms = get_terms(books)
+    i, j = rec_index(liked_title), rec_index(rec_title)
+    return X.llm_explanation(books.iloc[i], books.iloc[j], X.signals(books, terms, i, j))
+
+
+def rec_index(title: str) -> int:
+    return int(books.index[books["title"] == title][0])
+
+
+def why_box(liked_title: str, rec_title: str, key: str) -> None:
+    terms = get_terms(books)
+    sig = X.signals(books, terms, rec_index(liked_title), rec_index(rec_title))
+    with st.expander("Why this book?"):
+        st.write(X.rule_based(sig, liked_title))
+        if not X.llm_available():
+            return
+        used = st.session_state.setdefault("ai_used", 0)
+        if st.button("✨ Explain with Claude", key=key, disabled=used >= MAX_AI_EXPLANATIONS,
+                     help=f"Up to {MAX_AI_EXPLANATIONS} AI explanations per visit"):
+            st.session_state["ai_used"] = used + 1
+            with st.spinner("Asking Claude…"):
+                text = ai_explanation(liked_title, rec_title)
+            st.info(text or "Claude couldn't explain this one right now. The summary above still applies.")
+
+
+def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5, liked: str | None = None) -> None:
     rows = [df.iloc[i : i + per_row] for i in range(0, len(df), per_row)]
     for chunk in rows:
         cols = st.columns(per_row)
@@ -65,6 +109,8 @@ def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5) -> 
                     st.caption(f"match score {b['score']:.2f}")
                 with st.expander("Description"):
                     st.write(b["description"][:600] + ("…" if len(b["description"]) > 600 else ""))
+                if liked:
+                    why_box(liked, b["title"], key=f"why-{liked}-{b['title']}")
 
 
 books = get_books()
@@ -136,8 +182,8 @@ else:
     rec = get_recommender(books, METHODS[method_label])
 
 
-tab_rec, tab_search, tab_explore, tab_models = st.tabs(
-    ["🔁 More like this", "🔎 Search by idea", "📊 Explore", "🧠 How the models compare"]
+tab_rec, tab_search, tab_explore, tab_insights, tab_models = st.tabs(
+    ["🔁 More like this", "🔎 Search by idea", "📊 Explore", "💼 Publisher insights", "🧠 How the models compare"]
 )
 
 with tab_rec:
@@ -149,7 +195,7 @@ with tab_rec:
         results = apply_filters(rec.recommend(title, k=60, quality_weight=quality)).head(10)
         if results.empty:
             st.info("No matches with the current filters. Try loosening them in the sidebar.")
-        book_cards(results, show_score=True)
+        book_cards(results, show_score=True, liked=title)
 
 with tab_search:
     query = st.text_input("Describe what you want to read",
@@ -211,3 +257,45 @@ with tab_models:
         left.image(str(img / "genre_confusion_matrix.png"))
     if (img / "topics_avg_rating.png").exists():
         right.image(str(img / "topics_avg_rating.png"))
+
+with tab_insights:
+    st.subheader("What should a publisher acquire next?")
+    st.caption(
+        "Based on the 2024 Choice Awards nominees. Satisfaction = average Goodreads rating. "
+        "Audience = median number of ratings per book. Votes = Choice Awards votes."
+    )
+    for finding in I.headline_findings(books):
+        st.markdown(f"- {finding}")
+
+    card = I.category_scorecard(books).reset_index()
+    fig = px.scatter(
+        card, x="median_ratings", y="avg_rating", size="total_votes", text="category", log_x=True,
+        color="opportunity", color_continuous_scale="Tealgrn", size_max=45,
+        labels={"median_ratings": "Audience per book (median ratings, log)", "avg_rating": "Average rating",
+                "opportunity": "Opportunity"},
+        title="Satisfaction vs audience by category (bubble size = votes)",
+    )
+    fig.update_traces(textposition="top center", textfont_size=11)
+    fig.add_hline(y=card["avg_rating"].mean(), line_dash="dot", line_color="gray")
+    fig.add_vline(x=card["median_ratings"].median(), line_dash="dot", line_color="gray")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Top-left: loved but small audiences (opportunity). Bottom-right: big but crowded and lower rated.")
+
+    left, right = st.columns(2)
+    length = I.length_effect(books).reset_index()
+    left.plotly_chart(
+        px.bar(length, x="pages", y="median_votes", text_auto=",.0f",
+               title="Median Choice Awards votes by length", labels={"pages": "", "median_votes": "Median votes"}),
+        width="stretch",
+    )
+    tone = I.tone_effect(books).reset_index()
+    right.plotly_chart(
+        px.bar(tone, x="sentiment", y="median_votes", text_auto=",.0f", color="sentiment",
+               color_discrete_map={"Positive": "#2e7d32", "Neutral": "#9e9e9e", "Negative": "#c62828"},
+               title="Median votes by blurb tone", labels={"sentiment": "", "median_votes": "Median votes"}),
+        width="stretch",
+    )
+    st.dataframe(
+        card.round({"avg_rating": 2, "positive_blurbs": 2, "opportunity": 2}),
+        hide_index=True, width="stretch",
+    )

@@ -22,6 +22,8 @@ An interactive web app (Streamlit) built on the scraped data:
   when the blurb never uses those words
 - **Explore:** filter by category, rating and length, with interactive charts and a data table
 - **Discovered themes:** filter by topics found automatically by clustering the descriptions
+- **Publisher insights:** which genres are under-served, and what length and tone go with engagement
+- **"Why this book?":** every recommendation explains itself; with an API key, Claude writes a friendlier explanation
 - **How the models compare:** the evaluation results below, live in the app
 - A switch between semantic (embeddings) and keyword (TF-IDF) matching, and a slider to favour higher-rated books
 
@@ -135,6 +137,44 @@ rate lowest.
 
 Full regression output is in [`reports/regression_summary.txt`](reports/regression_summary.txt).
 
+## 💼 Business layer
+
+### Publisher insights (`python main.py insights`, and the app's Insights tab)
+
+Framed as *"what should a publisher acquire next?"* using the 2024 Choice Awards nominees.
+Full tables in [`reports/publisher_insights.md`](reports/publisher_insights.md).
+
+- **Biggest opportunity: History & Biography.** Average rating 4.12, but the median book
+  has only ~4,800 ratings: a loyal, satisfied audience with room for more titles.
+  (Opportunity score = satisfaction z-score minus audience-size z-score.)
+- **Most saturated: Mystery & Thriller.** ~143,000 ratings per book but the second-lowest
+  average rating (3.87): big, crowded, and harder to delight.
+- **Where the fans are: Romance** drew the most Choice Awards votes (~753,000).
+- **Length:** 350–449-page books get the most votes; 450+ pages rate highest (4.13).
+- **Classics vs new:** all-time list books have 38× the ratings of 2024 nominees, with
+  similar average scores (4.12 vs 3.99).
+- **Tone (a hint, not a conclusion):** books with negative-sounding blurbs got about half
+  the votes of positive ones, but there are only 15 of them.
+
+### "Why this book?" explanations
+
+Each recommendation gets an explanation built from evidence the recommender actually used:
+distinctive words both descriptions share (TF-IDF overlap), same author, same genre, same
+discovered theme, and the rating difference. No API key is needed for this.
+
+If an `ANTHROPIC_API_KEY` is configured, an **"Explain with Claude"** button sends both
+descriptions and that evidence to Claude (`claude-opus-5-5`, low effort), which writes a
+two-sentence explanation grounded in the same facts. Cost and safety guards:
+
+- answers are **cached per book pair**, so repeat clicks don't call the API again
+- at most **10 AI explanations per visitor session**
+- the prompt tells Claude to use only facts in the input and avoid spoilers
+- refusals, rate limits and network errors fall back to the rule-based explanation, and
+  server-side model fallbacks are enabled for refusals
+
+To turn it on in Streamlit Cloud: **App → Settings → Secrets** and add
+`ANTHROPIC_API_KEY = "sk-ant-..."`. Locally: `export ANTHROPIC_API_KEY=...`.
+
 ## 🏗️ Architecture
 
 ```mermaid
@@ -164,7 +204,7 @@ flowchart LR
 - **Data pipeline:** a scheduled GitHub Action re-visits every book on the 1st of each
   month, appends today's rating to `rating_snapshots`, and commits the database, so the
   project builds its own time series of how ratings change.
-- **CI:** lint, 32 tests (unit, API, database, app smoke test), the analysis pipeline,
+- **CI:** lint, 37 tests (unit, API, database, app smoke test), the analysis pipeline,
   and a Docker build plus container health check on every push.
 
 ### Run with Docker
@@ -192,6 +232,7 @@ curl "localhost:8000/stats/categories"
 - **Machine learning:** `scikit-learn` (TF-IDF, logistic regression, k-means, cross-validation),
   `fastembed` / ONNX sentence embeddings (bge-small, MiniLM)
 - **Visualisation and app:** `matplotlib`, `seaborn`, `plotly`, `streamlit`
+- **LLM:** Anthropic Claude API (grounded explanations, caching, rate-limit guards)
 - **Backend and ops:** FastAPI, Pydantic, Uvicorn, Docker / docker-compose, SQL views and window functions
 - **Quality:** `pytest` (unit, API, database, app smoke tests), `ruff` linting, GitHub Actions CI + scheduled jobs
 
@@ -213,6 +254,8 @@ curl "localhost:8000/stats/categories"
 │   ├── recommender.py       # content-based recommender (TF-IDF or embeddings)
 │   ├── embeddings.py        # sentence embeddings + on-disk cache
 │   ├── ml.py                # model comparison, genre classifier, topic discovery
+│   ├── insights.py          # publisher scorecard, length/tone/era analysis
+│   ├── explain.py           # "why this book?" (rule-based + Claude API)
 │   └── plotting.py          # shared chart styling
 ├── .github/workflows/       # CI + monthly rating refresh
 ├── data/books.db            # raw scrape (600 rows, 504 unique books) + normalised tables
@@ -235,6 +278,7 @@ streamlit run app.py        # open the web app at http://localhost:8501
 python main.py analyze      # rebuild every chart and report from data/books.db
 python main.py evaluate     # score the recommender
 python main.py ml           # compare models, train genre classifier, discover topics
+python main.py insights     # publisher insights report
 python main.py build-db     # build normalised tables + SQL views
 uvicorn api.main:app        # run the API (pip install -r requirements-api.txt)
 python main.py scrape       # optional: re-scrape Goodreads (takes ~20 minutes)

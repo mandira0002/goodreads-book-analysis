@@ -4,6 +4,7 @@
     python main.py scrape    # (re)scrape Goodreads into data/books.db
     python main.py evaluate  # score the recommender
     python main.py ml        # embeddings: model comparison, genre classifier, topics
+    python main.py insights  # publisher insights -> reports/publisher_insights.md
     python main.py build-db  # build normalised tables + SQL views from the raw scrape
     python main.py refresh   # re-visit every book and log today's rating (monthly job)
     python main.py all       # scrape, then analyze
@@ -16,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from goodreads import database, descriptive, ml, regression, scraper, sentiment  # noqa: E402
+from goodreads import database, descriptive, insights, ml, regression, scraper, sentiment  # noqa: E402
 from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
 from goodreads.recommender import BookRecommender, genre_precision_at_k, random_baseline  # noqa: E402
@@ -73,9 +74,22 @@ def run_ml() -> None:
     print(topics.to_string())
 
 
+def run_insights() -> None:
+    books = sentiment.add_sentiment(load_books()).drop_duplicates("title")  # same view as the app
+    REPORTS_DIR.mkdir(exist_ok=True)
+    card = insights.category_scorecard(books).round(3)
+    lines = ["# Publisher insights", "", *[f"- {f}" for f in insights.headline_findings(books)], "",
+             "## Category scorecard", "", card.to_markdown(), "",
+             "## Book length (2024 nominees, excluding audiobooks)", "",
+             insights.length_effect(books).round(2).to_markdown(), "",
+             "## Blurb tone", "", insights.tone_effect(books).round(2).to_markdown(), ""]
+    (REPORTS_DIR / "publisher_insights.md").write_text("\n".join(lines))
+    print("\n".join(lines[:9]))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
-    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "build-db", "refresh", "all"])
+    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "insights", "build-db", "refresh", "all"])
     parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
     args = parser.parse_args()
 
@@ -93,6 +107,8 @@ def main() -> None:
         evaluate()
     if args.command == "ml":
         run_ml()
+    if args.command == "insights":
+        run_insights()
 
 
 if __name__ == "__main__":

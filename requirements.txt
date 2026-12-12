@@ -1,3 +1,4 @@
+anthropic>=2.0
 beautifulsoup4>=4.12
 fastembed>=0.5
 matplotlib>=3.8
@@ -9,4 +10,5 @@ scikit-learn>=1.4
 seaborn>=0.13
 statsmodels>=0.14
 streamlit>=1.40
+tabulate>=0.9
 textblob>=0.18
