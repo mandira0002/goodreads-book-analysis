@@ -21,3 +21,15 @@ jobs:
       - run: python main.py evaluate
       - name: Analysis runs end to end
         run: python main.py analyze
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t goodreads .
+      - name: API container answers
+        run: |
+          docker run -d --name api -p 8000:8000 goodreads
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 2; done
+          curl -sf "localhost:8000/search?q=space%20travel&k=3"

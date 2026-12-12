@@ -98,6 +98,32 @@ def parse_publication(text: str | None) -> str:
     return re.sub(r"^\s*First published\s*", "", text).strip()
 
 
+def parse_book_page(soup: BeautifulSoup) -> dict:
+    """Extract rating, counts, description and metadata from a Goodreads book page."""
+    rating_el = soup.find(class_="RatingStatistics__rating")
+    meta_el = soup.find(class_="RatingStatistics__meta")
+    ratings, reviews = parse_ratings_reviews(meta_el.get("aria-label", "")) if meta_el else (0, 0)
+
+    desc = soup.select_one(".BookPageMetadataSection__description .Formatted")
+    avatar = soup.select_one(".PageSection .AuthorPreview a.Avatar img.Avatar__image")
+    about = soup.select_one(".PageSection > .TruncatedContent .Formatted")
+    pages = soup.select_one("p[data-testid='pagesFormat']")
+    pub = soup.select_one("p[data-testid='publicationInfo']")
+    cover = soup.select_one("img.ResponsiveImage")
+
+    return {
+        "rating": float(rating_el.text.strip()) if rating_el else None,
+        "ratings": ratings,
+        "reviews": reviews,
+        "description": desc.text.strip() if desc else "No description",
+        "avatar_url": avatar.get("src") if avatar else "",
+        "author_about": about.text.strip() if about else "",
+        "pages": parse_pages(pages.text if pages else None),
+        "publication_info": parse_publication(pub.text if pub else None),
+        "img_url": cover.get("src") if cover else "",
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Network + database
 # --------------------------------------------------------------------------- #
@@ -130,30 +156,28 @@ class GoodreadsScraper:
 
     def scrape_book_page(self, book_url: str) -> dict:
         """Fields that only exist on an individual book's page."""
-        soup = self.get_soup(book_url)
+        return parse_book_page(self.get_soup(book_url))
 
-        rating_el = soup.find(class_="RatingStatistics__rating")
-        meta_el = soup.find(class_="RatingStatistics__meta")
-        ratings, reviews = parse_ratings_reviews(meta_el.get("aria-label", "")) if meta_el else (0, 0)
+    def refresh_ratings(self, scraped_at: str | None = None) -> int:
+        """Re-visit every saved book and log today's rating in rating_snapshots."""
+        from .database import record_snapshot
 
-        desc = soup.select_one(".BookPageMetadataSection__description .Formatted")
-        avatar = soup.select_one(".PageSection .AuthorPreview a.Avatar img.Avatar__image")
-        about = soup.select_one(".PageSection > .TruncatedContent .Formatted")
-        pages = soup.select_one("p[data-testid='pagesFormat']")
-        pub = soup.select_one("p[data-testid='publicationInfo']")
-        cover = soup.select_one("img.ResponsiveImage")
-
-        return {
-            "rating": float(rating_el.text.strip()) if rating_el else None,
-            "ratings": ratings,
-            "reviews": reviews,
-            "description": desc.text.strip() if desc else "No description",
-            "avatar_url": avatar.get("src") if avatar else "",
-            "author_about": about.text.strip() if about else "",
-            "pages": parse_pages(pages.text if pages else None),
-            "publication_info": parse_publication(pub.text if pub else None),
-            "img_url": cover.get("src") if cover else "",
-        }
+        scraped_at = scraped_at or time.strftime("%Y-%m-%d")
+        urls = [r[0] for r in self.conn.execute("SELECT DISTINCT book_url FROM books")]
+        saved = 0
+        for i, url in enumerate(urls, 1):
+            try:
+                page = self.scrape_book_page(url)
+                if page["rating"] is None:
+                    continue
+                record_snapshot(self.conn, url, scraped_at, page["rating"], page["ratings"], page["reviews"])
+                saved += 1
+                if i % 50 == 0:
+                    log.info("  refreshed %d/%d", i, len(urls))
+            except Exception as exc:
+                log.warning("  could not refresh %s: %s", url, exc)
+        self.conn.commit()
+        return saved
 
     def scrape_choice_awards(self) -> int:
         log.info("Scraping Goodreads Choice Awards 2024")
@@ -214,6 +238,13 @@ class GoodreadsScraper:
             except Exception as exc:
                 log.warning("  skipped a list book: %s", exc)
         return saved
+
+
+def refresh(db_path: Path = DB_PATH) -> None:
+    """Log current ratings for every saved book (used by the monthly GitHub Action)."""
+    with sqlite3.connect(db_path) as conn:
+        n = GoodreadsScraper(conn).refresh_ratings()
+    log.info("Logged %d rating snapshots", n)
 
 
 def run(db_path: Path = DB_PATH, max_books_per_list: int = 100) -> None:

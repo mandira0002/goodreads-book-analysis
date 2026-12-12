@@ -49,3 +49,25 @@ def test_parse_pages():
 def test_parse_publication():
     assert parse_publication("First published March 19, 2024") == "March 19, 2024"
     assert parse_publication(None) == "No publication found"
+
+
+def test_parse_book_page_from_html():
+    from bs4 import BeautifulSoup
+
+    from goodreads.scraper import parse_book_page
+
+    html = """
+    <div class="RatingStatistics__rating">4.31</div>
+    <div class="RatingStatistics__meta" aria-label="1,024 ratings and 87 reviews"></div>
+    <div class="BookPageMetadataSection__description"><span class="Formatted">A great story.</span></div>
+    <p data-testid="pagesFormat">412 pages, Hardcover</p>
+    <p data-testid="publicationInfo">First published May 2, 2024</p>
+    <img class="ResponsiveImage" src="https://example.com/cover.jpg">
+    """
+    page = parse_book_page(BeautifulSoup(html, "html.parser"))
+    assert page["rating"] == 4.31
+    assert (page["ratings"], page["reviews"]) == (1024, 87)
+    assert page["description"] == "A great story."
+    assert page["pages"] == "412"
+    assert page["publication_info"] == "May 2, 2024"
+    assert page["img_url"].endswith("cover.jpg")

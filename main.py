@@ -4,6 +4,8 @@
     python main.py scrape    # (re)scrape Goodreads into data/books.db
     python main.py evaluate  # score the recommender
     python main.py ml        # embeddings: model comparison, genre classifier, topics
+    python main.py build-db  # build normalised tables + SQL views from the raw scrape
+    python main.py refresh   # re-visit every book and log today's rating (monthly job)
     python main.py all       # scrape, then analyze
 """
 
@@ -14,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from goodreads import descriptive, ml, regression, scraper, sentiment  # noqa: E402
+from goodreads import database, descriptive, ml, regression, scraper, sentiment  # noqa: E402
 from goodreads.config import PROJECT_ROOT  # noqa: E402
 from goodreads.data import load_books  # noqa: E402
 from goodreads.recommender import BookRecommender, genre_precision_at_k, random_baseline  # noqa: E402
@@ -73,13 +75,18 @@ def run_ml() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
-    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "all"])
+    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "build-db", "refresh", "all"])
     parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.command in ("scrape", "all"):
         scraper.run(max_books_per_list=args.max_books)
+    if args.command in ("scrape", "build-db", "all"):
+        print(database.build())
+    if args.command == "refresh":
+        database.build()
+        scraper.refresh()
     if args.command in ("analyze", "all"):
         analyze()
     if args.command == "evaluate":

@@ -7,6 +7,7 @@ data/embeddings_<model>.npz, so the app only embeds the user's search query.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def book_text(books: pd.DataFrame) -> pd.Series:
 def get_model(key: str = DEFAULT_MODEL):
     from fastembed import TextEmbedding  # imported lazily: only needed for new text
 
-    return TextEmbedding(MODELS[key])
+    return TextEmbedding(MODELS[key], cache_dir=os.getenv("FASTEMBED_CACHE_PATH"))
 
 
 def embed(texts: list[str], key: str = DEFAULT_MODEL) -> np.ndarray:

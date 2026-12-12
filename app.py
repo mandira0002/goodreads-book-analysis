@@ -3,11 +3,13 @@
 Run locally with:  streamlit run app.py
 """
 
+import os
 import sys
 from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
+import requests
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
@@ -101,7 +103,37 @@ def apply_filters(df: pd.DataFrame) -> pd.DataFrame:
     return df[mask]
 
 
-rec = get_recommender(books, METHODS[method_label])
+API_URL = os.getenv("API_URL")  # set by docker-compose; unset on Streamlit Cloud
+
+
+class ApiRecommender:
+    """Same interface as BookRecommender, but calls the FastAPI service."""
+
+    def __init__(self, base_url: str, method: str):
+        self.base_url = base_url.rstrip("/")
+        self.method = "keyword" if method == "tfidf" else "semantic"
+
+    def _get(self, path: str, **params) -> pd.DataFrame:
+        res = requests.get(f"{self.base_url}{path}", params={**params, "method": self.method}, timeout=60)
+        res.raise_for_status()
+        found = pd.DataFrame(res.json())
+        extra = [c for c in ("topic", "year", "sentiment") if c in books]
+        return found.merge(books[["book_url", *extra]], on="book_url", how="left") if len(found) else found
+
+    def index_of(self, title: str) -> int:
+        return int(books.index[books["title"] == title][0])
+
+    def recommend(self, title: str, k: int, quality_weight: float) -> pd.DataFrame:
+        return self._get("/recommend", title=title, k=min(k, 50), quality_weight=quality_weight)
+
+    def search(self, query: str, k: int, quality_weight: float) -> pd.DataFrame:
+        return self._get("/search", q=query, k=min(k, 50), quality_weight=quality_weight)
+
+
+if API_URL:
+    rec = ApiRecommender(API_URL, METHODS[method_label])
+else:
+    rec = get_recommender(books, METHODS[method_label])
 
 
 tab_rec, tab_search, tab_explore, tab_models = st.tabs(

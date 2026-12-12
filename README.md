@@ -135,6 +135,55 @@ rate lowest.
 
 Full regression output is in [`reports/regression_summary.txt`](reports/regression_summary.txt).
 
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    GR[(Goodreads)] -->|requests + BeautifulSoup| S[scraper.py]
+    S --> RAW[(SQLite: raw books)]
+    RAW -->|build-db| N[(Normalised tables<br/>catalog · authors · categories<br/>rating_snapshots + SQL views)]
+    RAW --> ML[ML layer<br/>TF-IDF · bge-small embeddings<br/>classifier · topics]
+    ML --> API[FastAPI<br/>/recommend /search /books /stats]
+    N --> API
+    API --> UI[Streamlit app]
+    ML --> UI
+    GHA[GitHub Action<br/>monthly cron] -->|refresh ratings| N
+```
+
+- **REST API (FastAPI):** `/recommend`, `/search`, `/books` (filters + pagination),
+  `/stats/categories` (served from a SQL view) and `/health`, with typed Pydantic responses,
+  input validation and auto-generated docs at `/docs`.
+- **Docker:** one image runs both services; `docker compose up` starts the API and the app,
+  and the app talks to the API over the internal network (`API_URL`). The embedding model
+  is baked into the image, so containers start without downloading anything.
+  On Streamlit Cloud, where only the app runs, it uses the same library in-process.
+- **Relational model:** the raw scrape (one row per book per list) is normalised into
+  `catalog`, `authors`, `categories`, a `book_categories` join table with votes, and
+  `rating_snapshots`. Views (`v_book_latest`, `v_category_stats`, `v_author_stats`,
+  `v_rating_trend` with `LAG()` window functions) power the API's statistics.
+- **Data pipeline:** a scheduled GitHub Action re-visits every book on the 1st of each
+  month, appends today's rating to `rating_snapshots`, and commits the database, so the
+  project builds its own time series of how ratings change.
+- **CI:** lint, 32 tests (unit, API, database, app smoke test), the analysis pipeline,
+  and a Docker build plus container health check on every push.
+
+### Run with Docker
+
+```bash
+docker compose up --build
+# API:  http://localhost:8000/docs
+# App:  http://localhost:8501
+```
+
+Example API calls:
+
+```bash
+curl "localhost:8000/search?q=a%20haunted%20house&k=5"
+curl "localhost:8000/recommend?title=The%20Martian&method=keyword"
+curl "localhost:8000/books?category=Horror&min_rating=4"
+curl "localhost:8000/stats/categories"
+```
+
 ## Tech stack
 
 - **Scraping:** `requests`, `BeautifulSoup`
@@ -143,17 +192,21 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 - **Machine learning:** `scikit-learn` (TF-IDF, logistic regression, k-means, cross-validation),
   `fastembed` / ONNX sentence embeddings (bge-small, MiniLM)
 - **Visualisation and app:** `matplotlib`, `seaborn`, `plotly`, `streamlit`
-- **Quality:** `pytest` unit tests, `ruff` linting, GitHub Actions CI
+- **Backend and ops:** FastAPI, Pydantic, Uvicorn, Docker / docker-compose, SQL views and window functions
+- **Quality:** `pytest` (unit, API, database, app smoke tests), `ruff` linting, GitHub Actions CI + scheduled jobs
 
 ## Project structure
 
 ```
-├── app.py                   # Streamlit web app
+├── app.py                   # Streamlit web app (in-process, or via the API when API_URL is set)
+├── api/main.py              # FastAPI service
+├── Dockerfile, docker-compose.yml
 ├── main.py                  # CLI: scrape / analyze / evaluate / all
 ├── src/goodreads/
 │   ├── config.py            # paths, URLs, settings in one place
 │   ├── scraper.py           # Goodreads scraper -> SQLite
 │   ├── data.py              # load + clean (types, duplicates, placeholders)
+│   ├── database.py          # normalised schema, rating snapshots, SQL views
 │   ├── descriptive.py       # summary stats and charts
 │   ├── sentiment.py         # TextBlob sentiment + charts
 │   ├── regression.py        # OLS models for average rating
@@ -161,7 +214,8 @@ Full regression output is in [`reports/regression_summary.txt`](reports/regressi
 │   ├── embeddings.py        # sentence embeddings + on-disk cache
 │   ├── ml.py                # model comparison, genre classifier, topic discovery
 │   └── plotting.py          # shared chart styling
-├── data/books.db            # the scraped dataset (600 rows, 504 unique books)
+├── .github/workflows/       # CI + monthly rating refresh
+├── data/books.db            # raw scrape (600 rows, 504 unique books) + normalised tables
 ├── data/embeddings_*.npz    # cached book embeddings, data/topics.csv: theme per book
 ├── images/                  # generated charts
 ├── reports/                 # generated regression + sentiment tables
@@ -181,6 +235,8 @@ streamlit run app.py        # open the web app at http://localhost:8501
 python main.py analyze      # rebuild every chart and report from data/books.db
 python main.py evaluate     # score the recommender
 python main.py ml           # compare models, train genre classifier, discover topics
+python main.py build-db     # build normalised tables + SQL views
+uvicorn api.main:app        # run the API (pip install -r requirements-api.txt)
 python main.py scrape       # optional: re-scrape Goodreads (takes ~20 minutes)
 ```
 
@@ -213,6 +269,8 @@ Run the tests with `pip install -r requirements-dev.txt && pytest`.
 - With ~500 books and 20 test queries, the evaluation numbers are indicative, not precise.
   A larger scrape and user click data would allow proper A/B-style evaluation.
 - Topic labels come from keywords, so a few clusters (e.g. "man, work, women, war") are broad.
+- The first rating snapshot is dated May 2025 as an approximation: the original scrape
+  wasn't timestamped, and the course presentation built from it was last edited then.
 - Goodreads changes its HTML over time; selectors in `scraper.py` may need updating.
 
 ## Data and ethics
