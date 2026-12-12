@@ -89,7 +89,10 @@ def run_insights() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Goodreads book scraping and analysis")
-    parser.add_argument("command", choices=["scrape", "analyze", "evaluate", "ml", "insights", "build-db", "refresh", "all"])
+    parser.add_argument(
+        "command",
+        choices=["scrape", "analyze", "evaluate", "ml", "insights", "build-db", "refresh", "all"],
+    )
     parser.add_argument("--max-books", type=int, default=100, help="books per Goodreads list")
     args = parser.parse_args()
 
