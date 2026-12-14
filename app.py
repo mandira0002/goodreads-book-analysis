@@ -14,6 +14,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from goodreads import branding  # noqa: E402
 from goodreads import embeddings as E  # noqa: E402
 from goodreads import explain as X  # noqa: E402
 from goodreads import insights as I  # noqa: E402
@@ -115,11 +116,7 @@ def book_cards(df: pd.DataFrame, show_score: bool = False, per_row: int = 5, lik
 
 books = get_books()
 
-st.title("📚 Goodreads Book Explorer")
-st.caption(
-    f"{len(books)} books scraped from the Goodreads Choice Awards 2024 and three all-time "
-    "'best books' lists. Recommendations use sentence embeddings (or TF-IDF) plus author and genre matches."
-)
+st.markdown(branding.header_html(len(books)), unsafe_allow_html=True)
 
 with st.sidebar:
     st.header("Filters")
@@ -299,3 +296,5 @@ with tab_insights:
         card.round({"avg_rating": 2, "positive_blurbs": 2, "opportunity": 2}),
         hide_index=True, width="stretch",
     )
+
+st.markdown(branding.footer_html(), unsafe_allow_html=True)
