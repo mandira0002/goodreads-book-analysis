@@ -9,8 +9,8 @@ from .config import PROJECT_ROOT
 
 # Contact links shown in the footer. Leave a value empty to hide it.
 CONTACT = {
-    "email": "",
-    "linkedin": "",
+    "email": "mandira0002@gmail.com",
+    "linkedin": "https://www.linkedin.com/in/mandira-gutta-63b473199/",
     "github": "https://github.com/mandira0002",
 }
 AUTHOR = "Mandy"

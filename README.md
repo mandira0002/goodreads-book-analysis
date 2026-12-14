@@ -325,4 +325,4 @@ scraper.
 
 ## Author
 
-**Mandy** · [GitHub @mandira0002](https://github.com/mandira0002)
+**Mandy** · [GitHub @mandira0002](https://github.com/mandira0002) · [LinkedIn](https://www.linkedin.com/in/mandira-gutta-63b473199/) · [mandira0002@gmail.com](mailto:mandira0002@gmail.com)
